@@ -7,6 +7,7 @@ Guía operativa y técnica para agentes de Inteligencia Artificial que colaboren
 **codebook-api** es un microservicio en **Python (FastAPI)** que recibe un fragmento de código y devuelve un **resumen de una línea** generado con IA, más el lenguaje detectado.
 
 - **Propósito:** aislar la **clave de la IA** y la llamada al modelo del frontend.
+- **Dominio en producción:** [https://codebook-api.liuma.app](https://codebook-api.liuma.app)
 - **Consumidor único:** el backend de `codebook` (Next.js), vía `POST /summarize`.
 - **Documentación de arquitectura:** [`docs/diseno-y-arquitectura.md`](docs/diseno-y-arquitectura.md).
 - **Repositorio:** `codebook-api` · **Front:** `codebook`.
@@ -14,6 +15,7 @@ Guía operativa y técnica para agentes de Inteligencia Artificial que colaboren
 ## 2. Antes de tocar código
 
 - **Documentación de arquitectura:** lee `docs/diseno-y-arquitectura.md` antes de cambios estructurales.
+- **Contrato de API:** `docs/API.md` (endpoints, errores y límites).
 - **FastAPI:** https://fastapi.tiangolo.com/
 - **Groq (compatible con el SDK de OpenAI):** https://console.groq.com/docs/openai
 
@@ -62,6 +64,19 @@ codebook-api/
 ```
 
 ## 5. Arquitectura y flujo de datos
+
+| Dimensión | Valor |
+| :--- | :--- |
+| **Tipo de aplicación** | API REST (FastAPI, contenedor en Railway) |
+| **Arquitectura** | Capas: `routers → schemas → services` (stateless) |
+| **Modelo de datos** | Sin base de datos (proxy a Groq) |
+| **Renderizado** | No aplica (API) |
+| **Estado** | No aplica (stateless) |
+| **i18n** | No aplica (API) |
+| **Auth** | `X-API-Key` (shared secret) |
+| **Rate limiting** | Por IP |
+| **Validación** | Pydantic + OpenAPI |
+| **Migraciones** | No aplica (sin DB) |
 
 ### 5.1 Flujo de una petición
 
@@ -151,7 +166,6 @@ python3 -m venv .venv
 - **Los tests NO llaman a Groq de verdad** → siempre mockeado.
 - **`/health` debe ser ultraligero** (sin tocar la IA): lo usa el monitoreo y el anti-pausa.
 - **El rate limit por usuario o IP no vive aquí**: lo aplica Next.js con Upstash.
-- **Todo fallo de la IA se traduce a un código HTTP explícito** (`429`, `502`, `503`, `504`); nunca se devuelve un 500 genérico.
 
 ## 9. Flujo de Git y despliegue
 
@@ -162,13 +176,11 @@ python3 -m venv .venv
 
 ## 10. CI/CD
 
-- **CI/CD**: `.github/workflows/ci-cd.yml` — ruff + pytest en push/PR a `main` y `develop`
-- **Deploy**: job `Deploy to Dokploy`; corre en push a `main` o manual (`workflow_dispatch`)
-- **Dominio**: `https://codebook-api.fluxdv.icu`
-- **Autodeploy**: activo en `main` tras lint y pytest
-- **Secretos**: `DOKPLOY_DEPLOY_TOKEN`, `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`
-- **Dokploy**: Dockerfile, `PORT=8000`, healthcheck `/health`, webhook protegido con Cloudflare Access
-- **Smoke test**: el job espera hasta 5 min a que `/health` responda tras el deploy
-- **Rollback**: Dokploy → aplicación → Deployments → Redeploy de la versión anterior
-- **Vercel**: `CODEBOOK_API_URL` debe apuntar al dominio de Dokploy
-- No commitear secretos ni `.env`
+- **Disparadores:** `push` y `pull_request` a `main`/`develop`; deploy en `push` a `main` o `workflow_dispatch`.
+- **Jobs (`.github/workflows/ci-cd.yml`):** `lint` (ruff + pytest) → `deploy`.
+  - `deploy` dispara el webhook de **Dokploy** por HTTPS con un Service Token de Cloudflare Access (sin SSH), solo en `push` a `main` y con todo verde.
+  - Smoke test: espera hasta 5 min a que `/health` responda tras el deploy.
+- **Secretos:** `DOKPLOY_DEPLOY_TOKEN`, `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` (nunca commitear `.env`).
+- **Rollback:** Dokploy → aplicación → Deployments → Redeploy de la versión anterior.
+- **Dominio:** `https://codebook-api.liuma.app`.
+- **Escaneo de secretos:** `gitleaks` (workflow reutilizable `ivndv/.github`).
